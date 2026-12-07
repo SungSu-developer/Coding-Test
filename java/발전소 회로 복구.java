@@ -1,120 +1,124 @@
-import java.util.Arrays;
-import java.util.PriorityQueue;
+import java.util.*;
 
 class Solution {
     public int solution(int h, String[] grid, int[][] panels, int[][] seqs) {
-
-        // 길 찾기 문제 = 이동 1초, 엘베 층 이동 |f1 - f2|초 -> 시간 다르니까 일반 큐 대신 우선순위 큐(다익스트라)
-        // 엘베(@) 좌표 찾아두고, seqs 돌면서 패널별 선행 조건 비트마스크(prereq)로 묶어두기
-        // panel_map[층][행][열] 만들어서 칸 밟을 때 패널 있는지 바로 확인
-        // dist[층][행][열][켠 패널 비트]로 최소 시간 기록
-        // 상하좌우 1칸(+1초), 엘베 위면 다른 층 이동(+|목표층 - 현재층|초) 돌리다가 모든 패널 비트 다 켜지면 끝
-
-        int k = panels.length;
         int n = grid.length;
         int m = grid[0].length();
+        int k = panels.length;
+        int inf = 1_000_000_000;
 
-        int[] elevator_path = new int[2];
-        for (int i = 0; i < n; i++) {
-            for (int j = 0; j < m; j++) {
-                if (grid[i].charAt(j) == '@') {
-                    elevator_path = new int[]{i, j};
+        // 1. 엘리베이터('@') 좌표 찾기
+        int er = 0, ec = 0;
+        for (int r = 0; r < n; r++) {
+            for (int c = 0; c < m; c++) {
+                if (grid[r].charAt(c) == '@') {
+                    er = r;
+                    ec = c;
                 }
             }
         }
 
-        int[] prereq = new int[k];
-        for (int i = 0; i < seqs.length; i++) {
-            int x = seqs[i][0] - 1;
-            int y = seqs[i][1] - 1;
-            prereq[y] |= (1 << x);
-        }
-
-        int[][] panel_map = new int[n][m];
-        for (int i = 0; i < n; i++) {
-            Arrays.fill(panel_map[i], -1);
-        }
+        // 2. 패널(0 ~ k-1)과 엘리베이터(k) 좌표를 한 배열로 통합
+        int[][] pts = new int[k + 1][2];
         for (int i = 0; i < k; i++) {
-            panel_map[panels[i][1] - 1][panels[i][2] - 1] = i;
+            pts[i] = new int[]{panels[i][1] - 1, panels[i][2] - 1};
+        }
+        pts[k] = new int[]{er, ec};
+
+        // 3. 평면(2D) 기준 거점 간 최단 걷기 거리 계산 (BFS)
+        int[][] gd = new int[k + 1][k + 1];
+        int[] dr = {-1, 1, 0, 0};
+        int[] dc = {0, 0, -1, 1};
+
+        for (int i = 0; i <= k; i++) {
+            int[][] d = new int[n][m];
+            for (int[] row : d) Arrays.fill(row, inf);
+
+            Queue<int[]> q = new ArrayDeque<>();
+            d[pts[i][0]][pts[i][1]] = 0;
+            q.offer(pts[i]);
+
+            while (!q.isEmpty()) {
+                int[] cur = q.poll();
+                int r = cur[0], c = cur[1];
+
+                for (int dir = 0; dir < 4; dir++) {
+                    int nr = r + dr[dir];
+                    int nc = c + dc[dir];
+
+                    if (nr < 0 || nr >= n || nc < 0 || nc >= m) continue;
+                    if (grid[nr].charAt(nc) == '#' || d[nr][nc] != inf) continue;
+
+                    d[nr][nc] = d[r][c] + 1;
+                    q.offer(new int[]{nr, nc});
+                }
+            }
+
+            // 다른 거점들까지의 거리만 추출해 기록
+            for (int j = 0; j <= k; j++) {
+                gd[i][j] = d[pts[j][0]][pts[j][1]];
+            }
         }
 
-        return bfs(h, grid, panels, prereq, panel_map, elevator_path);
-    }
+        // 4. 층 이동 시간까지 포함한 패널 간 실제 최소 이동 비용 계산
+        int[][] dist = new int[k][k];
+        for (int i = 0; i < k; i++) {
+            for (int j = 0; j < k; j++) {
+                if (i == j) continue;
+                dist[i][j] = inf;
 
-    private int bfs(int h, String[] grid, int[][] panels, int[] prereq, int[][] panel_map, int[] elevator_path) {
-        int k = panels.length;
-        int n = grid.length;
-        int m = grid[0].length();
-        int target_mask = (1 << k) - 1;
-
-        int[] dr = {0, 0, -1, 1};
-        int[] dc = {1, -1, 0, 0};
-
-        int start_f = panels[0][0];
-        int start_r = panels[0][1] - 1;
-        int start_c = panels[0][2] - 1;
-        int start_mask = (prereq[0] == 0) ? 1 : 0;
-
-        if (start_mask == target_mask) return 0;
-
-        int[][][][] dist = new int[h + 1][n][m][1 << k];
-        for (int f = 0; f <= h; f++) {
-            for (int r = 0; r < n; r++) {
-                for (int c = 0; c < m; c++) {
-                    Arrays.fill(dist[f][r][c], Integer.MAX_VALUE);
+                if (panels[i][0] == panels[j][0]) {
+                    dist[i][j] = gd[i][j];
+                } else if (gd[i][k] < inf && gd[k][j] < inf) {
+                    dist[i][j] = gd[i][k] + Math.abs(panels[i][0] - panels[j][0]) + gd[k][j];
                 }
             }
         }
 
-        PriorityQueue<int[]> pq = new PriorityQueue<>((a, b) -> a[4] - b[4]);
-        dist[start_f][start_r][start_c][start_mask] = 0;
-        pq.offer(new int[]{start_f, start_r, start_c, start_mask, 0});
+        // 5. 패널별 선행 활성화 조건을 비트마스크로 압축
+        int[] pre = new int[k];
+        for (int[] s : seqs) {
+            pre[s[1] - 1] |= (1 << (s[0] - 1));
+        }
 
-        while (!pq.isEmpty()) {
-            int[] cur = pq.poll();
-            int f = cur[0];
-            int r = cur[1];
-            int c = cur[2];
-            int mask = cur[3];
-            int cnt = cur[4];
+        // 6. 비트마스크 DP 초기화 및 출발점(1번 패널 위치) 세팅
+        int max = 1 << k;
+        int[][] dp = new int[max][k];
+        for (int[] row : dp) Arrays.fill(row, inf);
 
-            if (cnt > dist[f][r][c][mask]) continue;
-            if (mask == target_mask) return cnt;
+        for (int j = 0; j < k; j++) {
+            if (pre[j] == 0) {
+                dp[1 << j][j] = dist[0][j];
+            }
+        }
 
-            for (int d = 0; d < 4; d++) {
-                int nr = r + dr[d];
-                int nc = c + dc[d];
+        // 7. 모든 패널 조합을 순회하며 최단 시간 갱신
+        for (int mask = 1; mask < max; mask++) {
+            for (int i = 0; i < k; i++) {
+                // 현재 i번 패널에 도달할 수 없는 상태면 스킵
+                if ((mask & (1 << i)) == 0 || dp[mask][i] == inf) continue;
 
-                // 조건이 엘베, 판넬 순서, 장애물
+                for (int j = 0; j < k; j++) {
+                    // 이미 켰거나, 선행 조건이 안 맞거나, 갈 수 없는 패널이면 스킵
+                    if ((mask & (1 << j)) != 0) continue;
+                    if ((mask & pre[j]) != pre[j]) continue;
+                    if (dist[i][j] == inf) continue;
 
-                if (nr < 0 || nr >= n || nc < 0 || nc >= m || grid[nr].charAt(nc) == '#') continue;
-
-                int next_mask = mask;
-                int p_idx = panel_map[nr][nc];
-                if (p_idx != -1 && panels[p_idx][0] == f) {
-                    if ((mask & prereq[p_idx]) == prereq[p_idx]) {
-                        next_mask |= (1 << p_idx);
+                    int nextMask = mask | (1 << j);
+                    int nextCost = dp[mask][i] + dist[i][j];
+                    if (dp[nextMask][j] > nextCost) {
+                        dp[nextMask][j] = nextCost;
                     }
                 }
-
-                if (dist[f][nr][nc][next_mask] > cnt + 1) {
-                    dist[f][nr][nc][next_mask] = cnt + 1;
-                    pq.offer(new int[]{f, nr, nc, next_mask, cnt + 1});
-                }
-            }
-
-            if (r == elevator_path[0] && c == elevator_path[1]) {
-                for (int nf = 1; nf <= h; nf++) {
-                    if (nf == f) continue;
-                    int next_cnt = cnt + Math.abs(nf - f);
-                    if (dist[nf][r][c][mask] > next_cnt) {
-                        dist[nf][r][c][mask] = next_cnt;
-                        pq.offer(new int[]{nf, r, c, mask, next_cnt});
-                    }
-                }
             }
         }
 
-        return -1;
+        // 8. 모든 패널이 켜진 상태(max - 1) 중 최소 시간 도출
+        int ans = inf;
+        for (int i = 0; i < k; i++) {
+            ans = Math.min(ans, dp[max - 1][i]);
+        }
+
+        return ans < inf ? ans : -1;
     }
 }
